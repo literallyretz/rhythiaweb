@@ -31,5 +31,5 @@ If you want the nerdy details (how it's put together and everywhere it differs f
 ## Credits
 
 - **Rhythia** by the Rhythia developers. Original source: https://github.com/Rhythia/Client
-- **Bundled map:** *GIRLS' LEGEND U (Game Ver.)*, mapped by Sequiora, from https://www.rhythia.com/maps/11913. The song belongs to its rights holders.
+- **Bundled maps:** *GIRLS' LEGEND U (Game Ver.)*, mapped by Sequiora, from https://www.rhythia.com/maps/11913; *Kimi to hashiru!* by G2961, mapped by nosok. The songs belong to their rights holders.
 - **Takedown / rights:** if you own something in this repo or on the site and want it removed, open an issue at https://github.com/literallyretz/rhythiaweb/issues.

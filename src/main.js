@@ -89,7 +89,8 @@ async function boot() {
   const loading = new LoadingScene(); app.loading = loading;
   const steps = [];
   const step = (label, fn) => steps.push([label, fn]);
-  const MAP_URL = new URLSearchParams(location.search).get('map') || 'assets/maps/girls_legend_u.sspm';
+  const MAP_PARAM = new URLSearchParams(location.search).get('map');
+  const BUNDLED = ['assets/maps/girls_legend_u.sspm', 'assets/maps/kimi_to_hashiru.sspm'];   // port-only: the bundled maps
 
   step('fonts', () => Promise.all(['400 16px Ubuntu', '500 16px Ubuntu', '700 16px Roboto', '500 16px Roboto', '700 16px Nunito', '600 16px Nunito'].map((f) => document.fonts.load(f))));
   // SkinManager.Load: note mesh + colorset. "skin" = the skin's config (default skin: squircle / default); a missing mesh falls back to squircle, a missing colorset keeps the skin's colours
@@ -121,12 +122,12 @@ async function boot() {
     return map.decodedAudio;
   };
   step('map', async () => {
-    const seeded = (() => { try { return localStorage.getItem('rhythia/seeded'); } catch { return '1'; } })();
-    if (!seeded || new URLSearchParams(location.search).get('map')) {
-      const res = await fetch(MAP_URL); if (!res.ok) throw new Error(`Map not found: ${MAP_URL}`);
-      const map = parseSSPM(new Uint8Array(await res.arrayBuffer()), MAP_URL.split('/').pop().replace(/\.sspm$/, ''));
-      await MapManager.encode(map);
-      try { localStorage.setItem('rhythia/seeded', '1'); } catch {}
+    // each bundled map is imported once ('rhythia/seeded': the ones already imported; the old value '1' meant only the first)
+    let seeded; try { const v = localStorage.getItem('rhythia/seeded'); seeded = v === '1' ? [BUNDLED[0]] : JSON.parse(v ?? '[]'); } catch { seeded = BUNDLED; }
+    for (const url of MAP_PARAM ? [MAP_PARAM] : BUNDLED.filter((u) => !seeded.includes(u))) {
+      const res = await fetch(url); if (!res.ok) throw new Error(`Map not found: ${url}`);
+      await MapManager.encode(parseSSPM(new Uint8Array(await res.arrayBuffer()), url.split('/').pop().replace(/\.sspm$/, '')));
+      if (!MAP_PARAM) { seeded.push(url); try { localStorage.setItem('rhythia/seeded', JSON.stringify(seeded)); } catch {} }
     }
     await MapManager.initialize();
     await Stats.Initialize(); Stats.Instance.GamesOpened++;   // Rhythia._Ready (Stats.Initialize runs on the same database)
