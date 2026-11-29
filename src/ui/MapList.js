@@ -9,13 +9,8 @@ const $ = (id) => document.getElementById(id);
 const lerp = (a, b, t) => a + (b - a) * t;
 const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
 const formatTime = (seconds) => { const m = Math.floor(Math.abs(seconds) / 60), s = Math.floor(Math.abs(seconds) % 60); return `${seconds < 0 ? '-' : ''}${m}:${String(s).padStart(2, '0')}`; };   // Util.String.FormatTime
-const LIGHT = '201,0,69', CURSOR_LIGHT = '38,38,38', OUTLINE = '#0d0d0d', GLOW = 350;
+export const CURSOR_LIGHT = '38,38,38'; const LIGHT = '201,0,69', OUTLINE = '#0d0d0d', GLOW = 350;
 // outline.gdshader: outline colour, mixed towards cursor_light_color (linear falloff), then towards light_color by `fill` (horizontal) and by the selection light (squared falloff)
-// cursor light: one fixed gradient on its own layer, moved with a transform, so mouse movement doesn't repaint the panel
-export const radial = (x, y, rgb, f) => `radial-gradient(circle at ${x}px ${y}px,${[0, .1, .2, .3, .4, .5, .6, .7, .8, .9, 1].map((t) => `rgba(${rgb},${f(1 - t)}) ${(t * GLOW).toFixed(1)}px`).join(',')},rgba(${rgb},0) ${GLOW}px)`;
-// Cursor light (linear falloff) as its own layer: one fixed gradient, moved with a transform, so mouse movement doesn't repaint the outline.
-export const cursorLight = (parent, rgb = CURSOR_LIGHT, a = 1) => { const c = document.createElement('i'); c.className = 'cl'; c.style.background = radial(GLOW, GLOW, rgb, (t) => (t * a).toFixed(3)); parent.appendChild(c); return c; };
-export const moveCursorLight = (c, x, y) => { const v = `translate(${(x - GLOW).toFixed(1)}px,${(y - GLOW).toFixed(1)}px)`; if (c._v !== v) { c._v = v; c.style.transform = v; } };
 
 // outline.gdshader on the map buttons, drawn as an SVG ring (a 2 px band; inner corner radius = outer - 2, as CSS content-box clipping) instead of masked CSS
 // layers, which recomposited every visible button on each mouse move. Same layers and stops: outline, cursor light, fill, selection light.

@@ -4,7 +4,7 @@ import { MapManager } from '../map/MapManager.js';
 import { Lobby } from '../Lobby.js';
 import { DIFFICULTY_COLORS } from '../constants.js';
 import { notify } from './Toast.js';
-import { cursorLight, moveCursorLight } from './MapList.js';
+import { outlineRing, CURSOR_LIGHT } from './MapList.js';
 import { OptionPopup } from './OptionPopup.js';
 import { binarySearch } from '../util/misc.js';
 import { GodotScroll } from './GodotScroll.js';
@@ -99,7 +99,7 @@ class MapInfoContainer {
       <div class="mi-lb"><div class="mi-lbbg"></div><div class="mi-lbsc"><div class="mi-lbv"></div></div>
         <button class="mi-lbexp" tabindex="-1"><div class="mi-hov"><span>EXPAND</span></div></button><div class="mi-ol"></div></div>`;
     const q = (s) => el.querySelector(s);
-    this.info = q('.mi-info'); this.actions = q('.mi-act'); this.ols = [...el.querySelectorAll('.mi-ol')]; for (const o of this.ols) o._cl = cursorLight(o);
+    this.info = q('.mi-info'); this.actions = q('.mi-act'); this.ols = [...el.querySelectorAll('.mi-ol')]; for (const o of this.ols) o._cl = outlineRing(o, CURSOR_LIGHT, 1, [4, 4, 4, 4]);   // cursor light only (no fill / selection light)
     this.coverBackground = q('.mi-cbg'); this.cover = q('.mi-cov'); this.mainLabel = q('.mi-main .rt'); this.extraLabel = q('.mi-extra .rt');
     // ScrollContainers (panel content margin 2; Info and Actions: mouse_force_pass_scroll_events = false) and the two RichTextLabels
     for (const sc of el.querySelectorAll('.mi-sc')) { const inn = sc.firstChild; new GodotScroll(sc, inn, { margin: 2, stopAlways: true, onLayout: (w) => { inn.style.right = `${2 + w}px`; } }); }
@@ -304,7 +304,7 @@ class MapInfoContainer {
     for (const h of this.el.querySelectorAll('.mi-hov')) if (h._a !== undefined) h.style.opacity = h._a;
     for (const o of this.ols) {   // outline.gdshader: cursor_position = viewport mouse position
       const r = o.getBoundingClientRect();
-      moveCursorLight(o._cl, mouse[0] - r.left, mouse[1] - r.top);
+      o._cl(mouse[0] - r.left, mouse[1] - r.top, -1e4, 0, 0);
     }
     const map = this.pvMap; if (!map) return;
     const k = Math.min(1, delta * 6);

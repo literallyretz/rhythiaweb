@@ -3,7 +3,7 @@
 import { Stats } from '../Stats.js';
 import { MapManager } from '../map/MapManager.js';
 import { OptionPopup } from './OptionPopup.js';
-import { cursorLight, moveCursorLight } from './MapList.js';
+import { outlineRing, CURSOR_LIGHT } from './MapList.js';
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
@@ -71,7 +71,7 @@ export class Extras {
     linkPopupButton(port.firstChild, 'https://github.com/literallyretz/rhythiaweb');
 
     // ExtrasPanel._Process: outline cursor_position = viewport mouse position
-    this.ols = [...el.querySelectorAll('.mi-ol')]; for (const o of this.ols) o._cl = cursorLight(o);
+    this.ols = [...el.querySelectorAll('.mi-ol')]; for (const o of this.ols) o._cl = outlineRing(o, CURSOR_LIGHT, 1, [4, 4, 4, 4]);   // cursor light only (no fill / selection light)
     this.mouse = [0, 0];
     window.addEventListener('mousemove', (e) => { this.mouse = [e.clientX, e.clientY]; if (el.style.display !== 'none') this.Process(); });
 
@@ -108,6 +108,6 @@ export class Extras {
   }
 
   Process() {
-    for (const o of this.ols) { const r = o.getBoundingClientRect(); moveCursorLight(o._cl, this.mouse[0] - r.left, this.mouse[1] - r.top); }
+    for (const o of this.ols) { const r = o.getBoundingClientRect(); o._cl(this.mouse[0] - r.left, this.mouse[1] - r.top, -1e4, 0, 0); }
   }
 }
