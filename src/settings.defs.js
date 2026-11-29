@@ -18,7 +18,7 @@ export const DEFS = [
   { id: "CameraParallax", type: "double", def: f(0.25), title: "Camera Parallax", desc: "Adjusts the camera parallax", section: "Gameplay", slider: { step: f(0.05), min: f(0.0), max: f(1.0) }, ui: true },
   { id: "HUDParallax", type: "double", def: 0, title: "HUD Parallax", desc: "(Not implemented) Adjusts the HUD parallax", section: "Gameplay", slider: { step: f(0.05), min: f(0.0), max: f(1.0) }, ui: true },
   { id: "FoV", type: "double", def: 70, title: "Field of View", desc: "Adjusts the field of view", section: "Gameplay", slider: { step: f(1.0), min: f(60.0), max: f(120.0) }, ui: true },
-  { id: "Skin", type: "string", def: "default", title: "Skin", desc: "Selected skin for the game", section: "Visual" },
+  { id: "Skin", type: "string", def: "default", title: "Skin", desc: "Selected skin for the game", section: "Visual", ui: true },
   { id: "MenuSpace", type: "string", def: "skin", title: "Menu Space", desc: "Overrides the skin's background space for the menu", section: "Visual", ui: true },
   { id: "GameSpace", type: "string", def: "skin", title: "Game Space", desc: "Overrides the skin's background space for gameplay", section: "Visual", ui: true },
   { id: "SpaceHitEffects", type: "bool", def: true, title: "Space Hit Effects", desc: "Toggles note hit effects for the game space", section: "Visual", ui: true },

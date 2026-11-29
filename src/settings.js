@@ -48,6 +48,7 @@ export class SettingsProfile {
     I.MenuSpace.List = { Values: ['skin', 'void', 'grid', 'squircles', 'waves', 'galaxy', 'tunnel', 'circulartunnel', 'tritunnel', 'vortex', 'solid', 'relic', 'conspiracy'] };
     I.GameSpace.List = { Values: ['skin', 'void', 'grid', 'squircles', 'waves', 'galaxy', 'tunnel', 'circulartunnel', 'tritunnel', 'vortex', 'solid', 'relic', 'conspiracy'] };
     I.AntiAliasing.List = { Values: ['Off (roughest)', '2x (rough)', '4x (smooth)', '8x (smoothest)'] };
+    I.Skin.List = { Values: ['default'] };   // only the bundled default skin (no skins folder in a browser)
     I.NoteColors.List = { Values: ['skin'] }; I.NoteMesh.List = { Values: ['skin'] };   // filled by refreshUserLists once the user folder is read
     I.NoteColors.UpdateAction = I.NoteMesh.UpdateAction = I.GameSpace.UpdateAction = (_, init) => { if (!init) hooks.reloadSkin(); };
     // ImportNightlyMeshes / ImportNightlyColorsets: the browser has no user folder to drop files into, so these two slots pick files instead
