@@ -137,6 +137,7 @@ async function boot() {
     if (map?.CoverBuffer) { app.coverBlob = new Blob([map.CoverBuffer], { type: 'image/png' }); app.coverURL = URL.createObjectURL(app.coverBlob); }
   });
   step('menu background', async () => { app.menuBg = new MenuBackground($('menuCanvas')); app.menuPerf = createPerf(app.menuBg.gl, app.menuBg.canvas, { title: 'MENU (home, play)', labels: ['tick', '-', 'background'], extra: () => `dom nodes ${document.getElementsByTagName('*').length}  ` }); if (app.coverBlob) await app.menuBg.setCover(app.coverBlob); });
+  step('game space', () => app.renderer.warmSpace(app));   // port-only warm-up (GameRenderer.warmSpace)
   step('video settings', () => initVideoSettings());
 
   await loading.setSplash('assets/textures/boot_splash.png');
@@ -164,6 +165,7 @@ async function boot() {
     if (app.spaces) { app.spaces.mouseX = e.clientX - window.innerWidth / 2; app.spaces.mouseY = e.clientY - window.innerHeight / 2; }   // viewport mouse - visible size / 2
   });
   hooks.refreshMenuMusic = () => app.sound.refreshMenuMusicPlayback(); hooks.reloadSkin = () => { app.renderer?.resetSpaces();   // SkinManager.Load: new MenuSpace / GameSpace instances
+    if (app.renderer) app.renderer.warmSpace(app);
     return app.loadSkinContent(); };
   hooks.importUserFiles = (kind) => {
     const inp = Object.assign(document.createElement('input'), { type: 'file', multiple: true, accept: kind === 'meshes' ? '.obj' : '.txt' });

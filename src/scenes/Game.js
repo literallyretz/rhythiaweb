@@ -1,4 +1,5 @@
 // Port of scenes/Game.cs + PlayerInputController.cs + PauseMenu.cs (flow only; logic lives in game/Runner.js).
+import { GameRenderer } from '../render/GameRenderer.js';
 import { Attempt } from '../game/Attempt.js';
 import { Runner } from '../game/Runner.js';
 import { TrailRenderer } from '../game/TrailRenderer.js';
@@ -105,7 +106,7 @@ export class GameScene {
     this.hud.init(attempt, runner);
     app.renderer.cam.position = [0, 0, 3.75]; app.renderer.cam.rotation = [0, 0, 0]; app.renderer.cursor.position = [0, 0, 0];
     // SceneManager.addSpace(skin.GameSpace) -> Load; Game: Space.UpdateState(true), Space.UpdateMap(Attempt.Map)
-    app.renderer.beginSpace(app.settings.GameSpace === 'skin' ? 'grid' : app.settings.GameSpace, app, app.settings, map.CoverBuffer ?? app.map?.CoverBuffer);   // "skin": the default skin's GameSpace (SkinConfig: grid)
+    app.renderer.beginSpace(GameRenderer.spaceName(app.settings), app, app.settings, map.CoverBuffer ?? app.map?.CoverBuffer);
     // CursorManager._EnterTree; Runner.Play: Camera.Fov = settings.FoV (the replay's profile while watching one)
     this.cursorManager.init(attempt); runner.replayManager = this.replayManager;
     app.renderer.fov = attempt.IsReplay ? attempt.Replays[0].Settings.FoV : null;

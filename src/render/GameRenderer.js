@@ -154,6 +154,14 @@ export class GameRenderer {
     else if (name === 'void' || name === 'solid') this.space = { name };
     else { this.spaces ??= new SpaceRenderer(this.gl, app, true); this.space = { name, s: this.spaces.gameBegin(name) }; }
   }
+  // port-only: create the game space (shaders, textures, meshes, particle pre-simulation) during loading instead of on the first Play, so the first
+  // song doesn't start with a stutter. The same instance is used when the game starts, as before.
+  static spaceName(settings) { return settings.GameSpace === 'skin' ? 'grid' : settings.GameSpace; }   // "skin": the default skin's GameSpace (SkinConfig: grid)
+  warmSpace(app) {
+    const name = GameRenderer.spaceName(app.settings);
+    if (name === 'waves') this.waves ??= new MenuBackground(this.canvas);
+    else if (name !== 'void' && name !== 'solid') (this.spaces ??= new SpaceRenderer(this.gl, app, true)).scene(name);
+  }
   // SkinManager.Load (Game Space changed): new space instances
   resetSpaces() { this.waves = null; this.spaces = null; this.space = null; }
   // BaseSpace._Process: while Playing, NoteHitColor = NoteHitColor.Lerp(LastHitColour, min(1, delta * 8)) when SpaceHitEffects; then the space's _Process
