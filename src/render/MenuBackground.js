@@ -141,7 +141,11 @@ export class MenuBackground {
     gl.enable(gl.DEPTH_TEST); gl.clear(gl.DEPTH_BUFFER_BIT);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     if (this.msFbo) {
-      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.msFbo); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
+      // a multisample resolve needs identical formats, and the opaque canvas (alpha: false) has no alpha channel: resolve into an RGBA8 buffer first,
+      // then copy that to the screen (a single-sample blit may convert)
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.msFbo); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.resFbo);
+      gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.resFbo); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
       gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
     }
   }
@@ -188,8 +192,10 @@ export class MenuBackground {
   _ensureMs(w, h) {
     const gl = this.gl, n = this.samples || 0, key = `${w}x${h}x${n}`;
     if (this.msSize === key) return; this.msSize = key;
-    if (this.msFbo) { gl.deleteFramebuffer(this.msFbo); gl.deleteRenderbuffer(this.msColor); gl.deleteRenderbuffer(this.msDepth); this.msFbo = null; }
+    if (this.msFbo) { gl.deleteFramebuffer(this.msFbo); gl.deleteRenderbuffer(this.msColor); gl.deleteRenderbuffer(this.msDepth); gl.deleteFramebuffer(this.resFbo); gl.deleteRenderbuffer(this.resColor); this.msFbo = null; }
     if (!n) return;
+    this.resColor = gl.createRenderbuffer(); gl.bindRenderbuffer(gl.RENDERBUFFER, this.resColor); gl.renderbufferStorage(gl.RENDERBUFFER, gl.RGBA8, w, h);
+    this.resFbo = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, this.resFbo); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, this.resColor);
     this.msColor = gl.createRenderbuffer(); gl.bindRenderbuffer(gl.RENDERBUFFER, this.msColor); gl.renderbufferStorageMultisample(gl.RENDERBUFFER, n, gl.RGBA8, w, h);
     this.msDepth = gl.createRenderbuffer(); gl.bindRenderbuffer(gl.RENDERBUFFER, this.msDepth); gl.renderbufferStorageMultisample(gl.RENDERBUFFER, n, gl.DEPTH_COMPONENT24, w, h);
     this.msFbo = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, this.msFbo);
