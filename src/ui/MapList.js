@@ -17,6 +17,34 @@ export const radial = (x, y, rgb, f) => `radial-gradient(circle at ${x}px ${y}px
 export const cursorLight = (parent, rgb = CURSOR_LIGHT, a = 1) => { const c = document.createElement('i'); c.className = 'cl'; c.style.background = radial(GLOW, GLOW, rgb, (t) => (t * a).toFixed(3)); parent.appendChild(c); return c; };
 export const moveCursorLight = (c, x, y) => { const v = `translate(${(x - GLOW).toFixed(1)}px,${(y - GLOW).toFixed(1)}px)`; if (c._v !== v) { c._v = v; c.style.transform = v; } };
 
+// outline.gdshader on the map buttons, drawn as an SVG ring (a 2 px band; inner corner radius = outer - 2, as CSS content-box clipping) instead of masked CSS
+// layers, which recomposited every visible button on each mouse move. Same layers and stops: outline, cursor light, fill, selection light.
+const SVGNS = 'http://www.w3.org/2000/svg'; let ringId = 0;
+const stops = (g, rgb, f) => { for (let i = 0; i <= 10; i++) { const s = document.createElementNS(SVGNS, 'stop'); s.setAttribute('offset', i / 10); s.setAttribute('stop-color', `rgb(${rgb})`); s.setAttribute('stop-opacity', f(1 - i / 10)); g.appendChild(s); } };
+// rounded rectangle inset by i with corner radii [tl, tr, br, bl] (reduced by i, as the content-box curve)
+const rrect = (W, H, i, rad) => { const [a, b, c, d] = rad.map((v) => Math.max(0, v - i)), arc = (q, x, y) => (q ? `A${q} ${q} 0 0 1 ${x} ${y}` : `L${x} ${y}`);
+  return `M${i + a} ${i}H${W - i - b}${arc(b, W - i, i + b)}V${H - i - c}${arc(c, W - i - c, H - i)}H${i + d}${arc(d, i, H - i - d)}V${i + a}${arc(a, i + a, i)}Z`; };
+export const outlineRing = (out, curRgb, curA, rad) => {
+  const id = `rg${ringId++}`, svg = document.createElementNS(SVGNS, 'svg'); svg.setAttribute('class', 'ring');
+  svg.innerHTML = `<defs><radialGradient id="${id}c" gradientUnits="userSpaceOnUse" r="${GLOW}"/><radialGradient id="${id}s" gradientUnits="userSpaceOnUse" r="${GLOW}"/>`
+    + `<linearGradient id="${id}f"><stop offset="0" stop-color="rgb(${LIGHT})"/><stop offset="1" stop-color="rgb(${LIGHT})" stop-opacity="0"/></linearGradient></defs>`
+    + ['#0d0d0d', `url(#${id}c)`, `url(#${id}f)`, `url(#${id}s)`].map((p) => `<path fill-rule="evenodd" fill="${p}"/>`).join('');
+  const [c, s, f] = svg.querySelectorAll('radialGradient, linearGradient'), paths = svg.querySelectorAll('path');
+  stops(c, curRgb, (t) => (t * curA).toFixed(3)); stops(s, LIGHT, (t) => (t * t).toFixed(3));
+  out.appendChild(svg);
+  new ResizeObserver(() => {
+    const W = out.clientWidth, H = out.clientHeight;
+    const d = rrect(W, H, 0, rad) + rrect(W, H, 2, rad);
+    for (const p of paths) p.setAttribute('d', d);
+  }).observe(out);
+  const set = (el, k, v) => { if (el[`_${k}`] !== v) { el[`_${k}`] = v; el.setAttribute(k, v); } };
+  // cursor light at (cx, cy), selection light at (lx, ly), both relative to the outline box; fill: lit until x = 2*fill - 1, gone by x = 2*fill
+  return (cx, cy, lx, ly, fill) => {
+    set(c, 'cx', cx.toFixed(1)); set(c, 'cy', cy.toFixed(1)); set(s, 'cx', lx.toFixed(1)); set(s, 'cy', ly.toFixed(1));
+    set(f, 'x1', (2 * fill - 1).toFixed(4)); set(f, 'x2', (2 * fill).toFixed(4));
+  };
+};
+
 class MapButtonWide {   // MapButton + MapButtonWide
   constructor(list) {
     this.list = list;
@@ -25,7 +53,7 @@ class MapButtonWide {   // MapButton + MapButtonWide
     this.stickoutOffset = 0; this.holderLeft = 0.1; this.height = this.MinimumSize;   // CustomMinimumSize.y
     const el = this.el = document.createElement('div'); el.className = 'mb';
     el.innerHTML = '<div class="hold"><div class="out"></div><div class="cov"></div><div class="fav"><i></i></div><div class="ttl"><span></span></div><div class="sepr"></div><div class="ext"></div><button class="hit" tabindex="-1"></button></div>';
-    this.hold = el.firstChild; this.out = this.hold.querySelector('.out'); this.cl = cursorLight(this.out); this.lt = document.createElement('i'); this.lt.className = 'lt'; this.out.appendChild(this.lt); this.cov = this.hold.querySelector('.cov'); this.fav = this.hold.querySelector('.fav');
+    this.hold = el.firstChild; this.out = this.hold.querySelector('.out'); this.ring = outlineRing(this.out, CURSOR_LIGHT, 1, [4, 0, 0, 4]); this.cov = this.hold.querySelector('.cov'); this.fav = this.hold.querySelector('.fav');
     this.title = this.hold.querySelector('.ttl span'); this.extra = this.hold.querySelector('.ext');
     const hit = this.hold.querySelector('.hit');
     hit.onmouseenter = () => this.Hover(true); hit.onmouseleave = () => this.Hover(false);
@@ -76,10 +104,7 @@ class MapButtonWide {   // MapButton + MapButtonWide
     const left = this.holderLeft * list.width, f = this.OutlineFill, [lx, ly] = this.LightPosition, rect = container.rect;
     const cx = list.mouse.x - (rect.left + left), cy = list.mouse.y - rect.top;
     // fill_glow = clamp(1 - UV.x + 2 * (fill - 0.5)): fully lit until x = 2*fill - 1, fading out by x = 2*fill
-    const lt = [radial(lx - (rect.left + left), ly - rect.top, LIGHT, (t) => (t * t).toFixed(3)),
-      `linear-gradient(to right,rgba(${LIGHT},1) ${((2 * f - 1) * 100).toFixed(2)}%,rgba(${LIGHT},0) ${(2 * f * 100).toFixed(2)}%)`].join(',');
-    if (this._lt !== lt) { this._lt = lt; this.lt.style.background = lt; }   // outline -> cursor light -> fill and selection light, as in the shader
-    moveCursorLight(this.cl, cx, cy);
+    this.ring(cx, cy, lx - (rect.left + left), ly - rect.top, f);   // outline -> cursor light -> fill and selection light, as in the shader
   }
 }
 
@@ -94,7 +119,7 @@ class MapButtonSquare {
     const el = this.el = document.createElement('div'); el.className = 'mb sq';
     el.innerHTML = '<div class="hold"><div class="out"></div><div class="cbg"></div><div class="cov"></div><div class="fav"><i></i></div><div class="sep2"></div><div class="ttl"><span></span></div><div class="dif"><span></span></div><div class="len"><span></span></div><div class="sep1"></div><button class="hit" tabindex="-1"></button><div class="aut"><span></span></div></div>';
     const q = (s) => el.querySelector(s);
-    this.hold = q('.hold'); this.out = q('.out'); this.cl = cursorLight(this.out, '255,255,255', 0.1254902); this.lt = document.createElement('i'); this.lt.className = 'lt'; this.out.appendChild(this.lt);
+    this.hold = q('.hold'); this.out = q('.out'); this.ring = outlineRing(this.out, '255,255,255', 0.1254902, [2, 2, 2, 2]);
     this.cbg = q('.cbg'); this.cov = q('.cov'); this.fav = q('.fav'); this.title = q('.ttl span'); this.dif = q('.dif span'); this.len = q('.len span'); this.aut = q('.aut span');
     const hit = q('.hit');
     hit.onmouseenter = () => this.Hover(true); hit.onmouseleave = () => this.Hover(false);
@@ -146,10 +171,7 @@ class MapButtonSquare {
     const o = this.off; this.hold.style.inset = `${-o}px`;
     this.holderLeft = (x - o) / (list.width || 1);
     const f = this.OutlineFill, [lx, ly] = this.LightPosition, rect = container.rect, L = rect.left + x - o, T = rect.top - o;
-    const lt = [radial(lx - L, ly - T, LIGHT, (t) => (t * t).toFixed(3)),
-      `linear-gradient(to right,rgba(${LIGHT},1) ${((2 * f - 1) * 100).toFixed(2)}%,rgba(${LIGHT},0) ${(2 * f * 100).toFixed(2)}%)`].join(',');
-    if (this._lt !== lt) { this._lt = lt; this.lt.style.background = lt; }
-    moveCursorLight(this.cl, list.mouse.x - L, list.mouse.y - T);
+    this.ring(list.mouse.x - L, list.mouse.y - T, lx - L, ly - T, f);
   }
 }
 

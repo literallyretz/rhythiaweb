@@ -19,8 +19,8 @@
 .mb{position:absolute;inset:0;overflow:hidden}
 .mb .hold{position:absolute;top:0;right:0;bottom:0;background:rgba(0,0,0,.8784);border-radius:5px 0 0 5px;transition:background-color .15s;pointer-events:none}
 .mb.hov .hold{background:rgba(26,6,13,.8784)}
-.mb .out{position:absolute;inset:0;border-radius:4px 0 0 4px;padding:2px;box-sizing:border-box;background:#0d0d0d;overflow:hidden;
-  -webkit-mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0);mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude}
+.mb .out{position:absolute;inset:0;pointer-events:none}
+.mb .out .ring{position:absolute;left:0;top:0;width:100%;height:100%;overflow:visible}   /* outlineRing (MapList.js) */
 .mb .cov{position:absolute;left:25%;right:2px;top:2px;bottom:2px;background-size:cover;background-position:center;opacity:.502;transition:opacity .1s;
   -webkit-mask:linear-gradient(to right,transparent 0,rgba(0,0,0,.8) 53.333%,rgba(0,0,0,.8));mask:linear-gradient(to right,transparent 0,rgba(0,0,0,.8) 53.333%,rgba(0,0,0,.8))}
 .mb.sel .cov{opacity:1}
@@ -147,8 +147,7 @@
 .op-btns{display:flex;justify-content:center;gap:4px}.op-b{flex:1}
 
 /* outline.gdshader cursor light: a fixed 700 px gradient moved with a transform (no repaint on mouse move); fill and selection light above it */
-.mb .out .cl,.mi-ol .cl{position:absolute;left:0;top:0;width:700px;height:700px;pointer-events:none;will-change:transform}
-.mb .out .lt{position:absolute;inset:0;pointer-events:none}
+.mi-ol .cl{position:absolute;left:0;top:0;width:700px;height:700px;pointer-events:none;will-change:transform}
 
 /* Modifiers panel (map_info_container.tscn Actions/.../Modifiers: anchors 0..0.5 x 0..0.5, offsets 16/16/-8/-8); ScrollContainer below the 32 px label */
 .mi-mods{position:absolute;left:16px;top:16px;right:calc(50% + 8px);bottom:calc(50% + 8px)}
@@ -168,7 +167,6 @@
 /* Grid layout: HBox rows (alignment centre, separation 10) of MapButtonSquare (prefabs/map_button_square.tscn), 140 x 140 */
 .mb.sq{right:auto;width:140px;height:140px;overflow:visible}
 .mb.sq .hold{border-radius:5px;inset:0}
-.mb.sq .out{border-radius:2px}
 .mb.sq .cbg{position:absolute;inset:2px;background:url(../assets/skin/ui/play/grid_cover_background.png) 0 0/100% 100%;background-blend-mode:multiply;opacity:.502}   /* SelfModulate = difficulty colour, modulate alpha .5 */
 .mb.sq .cov{left:2px;right:2px;top:2px;bottom:2px;background-size:100% 100%;-webkit-mask:none;mask:none;opacity:.502}   /* stretched (expand ignore size, stretch scale) */
 .mb.sq.foc .cov{opacity:.7843}.mb.sq.sel .cov{opacity:1}
