@@ -1,9 +1,14 @@
-// Diagnostics only (not in the original): ?off=blur,mask,blend,stroke,outline,mapinfo,cursor,hover,list,menu,bg turns the menu effect off so ?perf=1 shows what it costs.
+// Diagnostics only (not in the original): ?off=blur,mask,masklist,maskring,maskcov,maskbtn,blend,stroke,outline,mapinfo,cursor,hover,list,menu,bg turns the menu effect off so ?perf=1 shows what it costs.
 // (the game renderer reads the same ?off list for prepass,notes,grid,hud)
 const OFF = new Set((new URLSearchParams(location.search).get('off') || '').split(','));
 const CSS = {
   blur: '*{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}',                       // the ui_blur panels behind the top bar, list and jukebox
   mask: '*,*::before,*::after{-webkit-mask:none!important;mask:none!important}',                         // outline rings and the cover tint
+  // the masks one group at a time (to find which one costs the time)
+  masklist: '#mlMask{-webkit-mask:none!important;mask:none!important}',                                   // the map list's fade mask (maplist_mask.png)
+  maskring: '.mb .out{-webkit-mask:none!important;mask:none!important}',                                  // the map buttons' outline rings (cursor light inside)
+  maskcov: '.mb .cov{-webkit-mask:none!important;mask:none!important}',                                   // the map buttons' cover fade
+  maskbtn: '.gb::before,.tbtn::before,.mi-start::after{-webkit-mask:none!important;mask:none!important}', // the theme button rings
   blend: '*,*::before,*::after{mix-blend-mode:normal!important}',                                         // cover tint multiply
   stroke: '*{-webkit-text-stroke:0!important}',                                                           // text outlines
   outline: '.mi-ol{display:none!important}',                                                              // cursor-lit outlines of the map info panels
