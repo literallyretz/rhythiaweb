@@ -5,6 +5,7 @@ import { HIT_WINDOW, CURSOR_SIZE } from '../constants.js';
 import { HitResult } from '../map/Note.js';
 import { SpaceRenderer } from './Spaces.js';
 import { MenuBackground } from './MenuBackground.js';
+import { COMBO_VS, COMBO_FS, drawComboRing } from './ComboRing.js';
 
 const QUAD_VS = `#version 300 es
 layout(location=0) in vec2 aPos;
@@ -40,6 +41,16 @@ precision highp float; ${GLSL_COLOR} in vec2 vUV; uniform sampler2D uTex; out ve
 // Environment tonemap_mode default = Linear (exposure 1, white 1): clamp, then linear -> sRGB for the 8-bit screen
 void main(){ o = vec4(lin2srgb(clamp(texture(uTex, vUV).rgb, 0.0, 1.0)), 1.0); }`;
 
+// HUD panel viewports (PanelLeftViewport / PanelRightViewport, 250x625): layers composited source-over in premultiplied 8-bit, the way the
+// 2D canvas they used to be drawn in stores them; rows are kept top-down (canvas order), so texelFetch at gl_FragCoord copies 1:1
+const LAYER_FS = `#version 300 es
+precision highp float; uniform sampler2D uTex; uniform float uAlpha; out vec4 o;
+void main(){ o = texelFetch(uTex, ivec2(gl_FragCoord.xy), 0) * uAlpha; }`;
+// then into the sRGB texture the quad samples: unpremultiplied as a canvas upload is, sRGB bytes kept (decoded here, encoded again by the sRGB target)
+const PANEL_OUT_FS = `#version 300 es
+precision highp float; ${GLSL_COLOR} uniform sampler2D uTex; out vec4 o;
+void main(){ vec4 t = texelFetch(uTex, ivec2(gl_FragCoord.xy), 0); o = t.a > 0.0 ? vec4(srgb2lin(clamp(t.rgb / t.a, 0.0, 1.0)), t.a) : vec4(0.0); }`;
+
 // Replay viewer OrthogonalPanel (game.tscn): a StyleBoxFlat panel and the SubViewport's texture, drawn over the 3D view in screen (sRGB) space
 const UI_VS = `#version 300 es
 uniform vec4 uRect; out vec2 vUV;
@@ -74,6 +85,8 @@ export class GameRenderer {
     this.uiP = compile(gl, UI_VS, UI_FS, 'ui'); this.uiVAO = gl.createVertexArray();
     this.cursors = [this.cursor]; this.cursorAlphas = null; this.fov = null; this.showOrtho = false;
     this.hudP = compile(gl, HUD_VS, HUD_FS, 'hud'); this.hudTex = new Map();
+    this.layerP = compile(gl, BLIT_VS, LAYER_FS, 'panel layer'); this.panelOutP = compile(gl, BLIT_VS, PANEL_OUT_FS, 'panel out'); this.comboP = compile(gl, COMBO_VS, COMBO_FS, 'combo ring');
+    this.panelBufs = new Map(); this.layerTex = new Map();
     this.hdr = !!gl.getExtension('EXT_color_buffer_float') && Q.get('hdr') !== '0';   // RGBA16F render target (Forward+ 3D buffer format)
     this.fbo = null; this.fbW = 0; this.fbH = 0; this.samples = 0; this.msFbo = null;   // AntiAliasing: Msaa3D sample count
     this.instBuf = gl.createBuffer(); this.maxInst = 0;
@@ -193,6 +206,7 @@ export class GameRenderer {
   // Builds the instance list exactly like NoteRenderer.Render and draws a frame.
   render(attempt, runner, progress, settings, noteColors, hudItems = []) {
     const gl = this.gl; this.resize();
+    if (!OFF.has('hud')) for (const it of hudItems) if (it.panel) it.tex = this.compositePanel(it.panel);   // SubViewports render before the 3D view
     const w = this.canvas.width, h = this.canvas.height;
     this.ensureTarget(w, h); gl.bindFramebuffer(gl.FRAMEBUFFER, this.msFbo || this.fbo);
     gl.viewport(0, 0, w, h);
@@ -346,9 +360,57 @@ export class GameRenderer {
     return e.tex;
   }
 
+  // A HUD panel viewport: its layers (Hud.panels) composited into a 250x625 buffer, then into the sRGB texture its quad samples.
+  // Only redone when a layer's content, opacity or the ring's values change; label layers are uploaded only when their text was redrawn.
+  compositePanel(panel) {
+    const gl = this.gl, W = 250, H = 625;
+    let b = this.panelBufs.get(panel.id);
+    if (!b) {
+      const tex = (fmt) => { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texStorage2D(gl.TEXTURE_2D, 1, fmt, W, H);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); return t; };
+      const fb = (t) => { const f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0); return f; };
+      b = { work: tex(gl.RGBA8), out: tex(gl.SRGB8_ALPHA8), key: null }; b.workFb = fb(b.work); b.outFb = fb(b.out);
+      this.panelBufs.set(panel.id, b);
+    }
+    const key = panel.layers.map((l) => l.key).join(';');
+    if (key === b.key) return b.out;
+    b.key = key;
+    const blend = gl.isEnabled(gl.BLEND), depth = gl.isEnabled(gl.DEPTH_TEST), cull = gl.isEnabled(gl.CULL_FACE);
+    gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE); gl.colorMask(true, true, true, true);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, b.workFb); gl.viewport(0, 0, W, H);
+    gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);   // source-over, premultiplied
+    gl.bindVertexArray(this.uiVAO); gl.activeTexture(gl.TEXTURE0);
+    for (const l of panel.layers) {
+      if (l.ring) { drawComboRing(gl, this.comboP, l.ring.progress, l.ring.colour, l.ring.sides); continue; }
+      if (l.alpha <= 0) continue;
+      let e = this.layerTex.get(l.src);
+      if (!e) { e = { tex: gl.createTexture(), ver: null }; this.layerTex.set(l.src, e); }
+      gl.bindTexture(gl.TEXTURE_2D, e.tex);
+      const ver = l.key.slice(0, l.key.indexOf('|'));
+      if (e.ver !== ver) {   // the canvas is premultiplied already, so this upload is exact
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, l.src);
+        gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+        e.ver = ver;
+      }
+      gl.useProgram(this.layerP.program); gl.uniform1i(this.layerP.u.uTex, 0); gl.uniform1f(this.layerP.u.uAlpha, l.alpha);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    }
+    gl.disable(gl.BLEND);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, b.outFb);
+    gl.useProgram(this.panelOutP.program); gl.bindTexture(gl.TEXTURE_2D, b.work); gl.uniform1i(this.panelOutP.u.uTex, 0);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.bindVertexArray(null);
+    if (blend) gl.enable(gl.BLEND); if (depth) gl.enable(gl.DEPTH_TEST); if (cull) gl.enable(gl.CULL_FACE);
+    return b.out;
+  }
+
   drawHudItem(vp, it) {
     if (it.alpha <= 0) return;
-    const gl = this.gl, u = this.hudP.u, tex = this.hudTexture(it);
+    const gl = this.gl, u = this.hudP.u, tex = it.tex ?? this.hudTexture(it);
     gl.useProgram(this.hudP.program); gl.uniformMatrix4fv(u.uVP, false, vp);
     gl.uniform3fv(u.uO, it.o); gl.uniform3fv(u.uBX, it.b[0]); gl.uniform3fv(u.uBY, it.b[1]); gl.uniform2f(u.uSize, it.w, it.h);
     gl.uniform1f(u.uAlpha, it.alpha); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex); gl.uniform1i(u.uTex, 0);

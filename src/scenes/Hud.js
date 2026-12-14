@@ -3,7 +3,6 @@
 // (same camera, linear blending, depth test, alpha sorting). Hud only produces the textures. Update rules come from
 // PanelLeft.cs, PanelRight.cs, HealthBar.cs, ProgressBar.cs, Progress.cs, Title.cs, Combo.cs, Skip.cs, Grid.cs.
 import { padMagnitude } from '../util/misc.js';
-import { ComboRing } from '../render/ComboRing.js';
 
 const ASSET = 'assets/skin/game/';
 // Godot Transform3D basis vectors (x axis, y axis, z axis) and origin, copied from scenes/game.tscn
@@ -47,11 +46,13 @@ export class Hud {
     this.healthEl = bar(); this.progEl = bar();
     this.barImgs = {}; for (const n of ['health', 'health_background', 'progress', 'progress_background']) { const i = new Image(); i.src = `${ASSET}${n}.png`; this.barImgs[n] = i; }
     this.healthW = -1; this.progW = -1; this.healthDim = false;
-    // PanelLeft / PanelRight: 250x625 SubViewports drawn into canvases
+    // PanelLeft / PanelRight: 250x625 SubViewports. Their widgets are drawn into canvas layers in the viewport's draw order, and GameRenderer
+    // composites the layers (plus the combo ring shader) into each viewport texture, so a fading label or the ring only recomposites on the GPU
     this.imgs = {}; for (const n of ['panel_left_background', 'panel_right_background', 'hits', 'misses']) { const i = new Image(); i.src = `${ASSET}${n}.png`; this.imgs[n] = i; }
-    const mk = () => { const c = document.createElement('canvas'); c.width = 250; c.height = 625; return { _c: c }; };
-    this.leftEl = mk(); this.rightEl = mk();
-    this.ring = new ComboRing();
+    const mk = () => { const c = document.createElement('canvas'); c.width = 250; c.height = 625; return c; };
+    this.layers = { leftUnder: mk(), leftOver: mk(), rightUnder: mk(), rightHits: mk(), rightMiss: mk(), rightOver: mk() };
+    this.ring = { progress: 0, colour: [1, 1, 1], sides: 3 };
+    this.popupCanvases = new Map();   // hit popup text -> its rasterised label, reused by every popup with the same text
     this.txt = { score: '0', mult: '1x', acc: '100.00%', hits: '0', miss: '0', sum: '0', combo: '0' };
     this.dirty = true;
     // Label3Ds
@@ -82,30 +83,42 @@ export class Hud {
     for (let x = 0; x < w; x += 1088) { const sw = Math.min(1088, w - x); if (sw > 0) g.drawImage(this.barImgs[name], 0, 0, sw, 80, x / 2, 0, sw / 2, 40); }
     g.globalAlpha = 1; this.ver[key === 'healthW' ? 'health' : 'prog']++;
   }
+  // Redraws the label layers when their text changes. Draw order per viewport: left = background, ring (GameRenderer), labels;
+  // right = background + accuracy, hits label, misses label (each at its own fading opacity, applied when composited), icons + sum + separator
   drawPanels() {
-    const t = this.txt, F = (w, px) => `${w} ${px}px Nunito`;
+    const t = this.txt, F = (w, px) => `${w} ${px}px Nunito`, L = this.layers;
+    const clear = (c) => { const g = c.getContext('2d', SW); g.clearRect(0, 0, 250, 625); return g; };
     // PanelLeft/PanelRight.Init: isVisible = !SimpleHUD && !SuperSimpleHUD hides every widget of the viewport (background included)
     const full = !this.simple && !this.sup;
-    let g = this.leftEl._c.getContext('2d', SW); g.clearRect(0, 0, 250, 625);
+    let g = clear(L.leftUnder); if (full) g.drawImage(this.imgs.panel_left_background, 0, 0, 250, 625);
+    g = clear(L.leftOver);
     if (full) {
-      g.drawImage(this.imgs.panel_left_background, 0, 0, 250, 625);
-      g.drawImage(this.ring.canvas, 0, 0);   // MultiplierProgress Panel output, already at its place in the viewport
       drawLine(g, t.score, F(700, 50), '#fff', 125, 625 * 0.35, 'center'); drawLine(g, t.mult, F(600, 50), '#fff', 125, 625 * 0.65, 'center');
       if (this.alt) drawLine(g, t.combo, F(600, 50), '#fff', 125, 625 * 0.86, 'center');   // ComboCount (AltComboCounter): anchor 0.86, 180x36 grown to the font's line height about its centre
     }
-    g = this.rightEl._c.getContext('2d', SW); g.clearRect(0, 0, 250, 625);
+    g = clear(L.rightUnder); const gh = clear(L.rightHits), gm = clear(L.rightMiss), go = clear(L.rightOver);
     if (!full) { drawLine(g, t.miss, F(600, 50), 'rgba(255,255,255,0.768627)', 125, 625 * 0.5, 'center'); this.dirty = false; this.ver.left++; this.ver.right++; return; }   // SimpleMisses (LabelSettings_g4ffu), the only visible widget
     g.drawImage(this.imgs.panel_right_background, 0, 0, 250, 625);
     drawLine(g, t.acc, F(700, 50), '#fff', 125, 625 * 0.35, 'center');
     const y0 = 625 * 0.625;
-    drawLine(g, t.hits, F(600, 30), `rgba(255,255,255,${this.hitOp})`, 125 - 25, y0 - 2, 'right');    // offset_bottom -4 with grow both: centre at y0 - 2
-    drawLine(g, t.miss, F(600, 30), `rgba(255,255,255,${this.missOp})`, 125 + 25, y0 - 2, 'left');
-    g.drawImage(this.imgs.hits, 125 - 2 - 19, y0 - 12, 19, 19); g.drawImage(this.imgs.misses, 125 + 2, y0 - 12, 19, 19);
-    drawLine(g, t.sum, F(600, 50), '#fff', 125, 625 * 0.7, 'center');
-    const lg = g.createLinearGradient(16, 0, 234, 0);   // alpha_gradient.gdshader: alpha = (0.5 - |u - 0.5|) * 3 / 1.5
+    drawLine(gh, t.hits, F(600, 30), '#fff', 125 - 25, y0 - 2, 'right');    // offset_bottom -4 with grow both: centre at y0 - 2; opacity hitOp at composite time
+    drawLine(gm, t.miss, F(600, 30), '#fff', 125 + 25, y0 - 2, 'left');     // opacity missOp at composite time
+    go.drawImage(this.imgs.hits, 125 - 2 - 19, y0 - 12, 19, 19); go.drawImage(this.imgs.misses, 125 + 2, y0 - 12, 19, 19);
+    drawLine(go, t.sum, F(600, 50), '#fff', 125, 625 * 0.7, 'center');
+    const lg = go.createLinearGradient(16, 0, 234, 0);   // alpha_gradient.gdshader: alpha = (0.5 - |u - 0.5|) * 3 / 1.5
     lg.addColorStop(0, 'rgba(255,255,255,0)'); lg.addColorStop(0.5, 'rgba(255,255,255,1)'); lg.addColorStop(1, 'rgba(255,255,255,0)');
-    g.fillStyle = lg; g.fillRect(16, 625 * 0.65, 218, 2);
+    go.fillStyle = lg; go.fillRect(16, 625 * 0.65, 218, 2);
     this.dirty = false; this.ver.left++; this.ver.right++;
+  }
+  // Viewport descriptions for GameRenderer.compositePanel: layers in draw order; a layer is a 250x625 canvas (key = source + version + opacity) or the ring
+  panels() {
+    const L = this.layers, full = !this.simple && !this.sup, r = this.ring, lay = (src, ver, alpha = 1) => ({ src, key: `${ver}|${alpha}`, alpha });
+    const left = { id: 'left', layers: [lay(L.leftUnder, this.ver.left)] };
+    if (full) left.layers.push({ ring: r, key: `${r.sides}|${r.progress}|${r.colour}` });
+    left.layers.push(lay(L.leftOver, this.ver.left));
+    const right = { id: 'right', layers: [lay(L.rightUnder, this.ver.right)] };
+    if (full) right.layers.push(lay(L.rightHits, this.ver.right, this.hitOp), lay(L.rightMiss, this.ver.right, this.missOp), lay(L.rightOver, this.ver.right));
+    return { left, right };
   }
 
   init(attempt, runner) {
@@ -117,7 +130,7 @@ export class Hud {
     this.cur = { health: 32 + 100 * 10.24, prog: 0, ringP: 0, ringC: [1, 1, 1] };
     this.tgt = { health: 32 + attempt.Health * 10.24, ringP: 0, ringC: [1, 1, 1] };
     this.hitOp = 0.627451; this.missOp = 0.627451; this.skipShown = false; this.skipT = 0; this.healthDim = false; this.healthW = this.progW = -1; this._last = null; this.lastProg = -1;
-    this.popups = []; this.hitPopups = this.missPopups = 0; this._ringKey = null;
+    this.popups = []; this.hitPopups = this.missPopups = 0;
     this.modIcons = [];   // HudManager.Init: previous icons freed
     runner.on('displayModifier', (mod) => {   // HudManager.DisplayModifier
       const img = this.modImgs[mod.Name] ??= Object.assign(new Image(), { src: `assets/skin/modifiers/${mod.Name.toLowerCase()}.png` });
@@ -139,7 +152,9 @@ export class Hud {
     const lab = (e, t, px, priority = 0) => { if (e.canvas.width) it.push({ src: e.canvas, ver: e.ver, o: t.o, b: t.b, w: e.canvas.width * px, h: e.canvas.height * px, alpha: e.alpha, cull: false, priority, mips: false }); };
     if (!this.sup) quad(this.healthEl, this.ver.health, T.health, 10.88, 0.8);   // HealthBar.Init: Main + Background invisible with SuperSimpleHUD
     quad(this.progEl, this.ver.prog, T.progress, 10.88, 0.8);
-    quad(this.leftEl._c, this.ver.left, T.left, 4, 10); quad(this.rightEl._c, this.ver.right, T.right, 4, 10);
+    const P = this.panels();
+    it.push({ panel: P.left, o: T.left.o, b: T.left.b, w: 4, h: 10, alpha: 1, cull: true, priority: 0, mips: false });
+    it.push({ panel: P.right, o: T.right.o, b: T.right.b, w: 4, h: 10, alpha: 1, cull: true, priority: 0, mips: false });
     if (!this.sup) { lab(this.titleEl, T.title, 0.005); lab(this.progLbl, T.progLbl, 0.0025); }   // Title.Init / Progress.Init: Visible = !SuperSimpleHUD
     if (!this.sup && !this.alt) lab(this.comboEl, T.combo, 0.0025, -1);   // Combo.Init: Visible = !SuperSimpleHUD, then = !AltComboCounter   // only its outline is visible (modulate alpha 0): outline_render_priority -1
     lab(this.speedEl, T.speed, 0.0025); lab(this.skipEl, T.skip, 0.0025);
@@ -170,14 +185,19 @@ export class Hud {
   }
   onHit(noteIndex, result) {
     const a = this.attempt, n = a.Map.Notes[noteIndex], s = a.Settings;
-    if (result === 1) { this.hitOp = 1; this.dirty = true; if (s.HitPopups && this.hitPopups < 64) this.popup(n.X, String(this.runner.lastHitScore), true); }
-    else if (result === 2) { this.missOp = 1; this.dirty = true; if (s.MissPopups && this.missPopups < 64) this.popup(n.X, null, false); }
+    if (result === 1) { this.hitOp = 1; if (s.HitPopups && this.hitPopups < 64) this.popup(n.X, String(this.runner.lastHitScore), true); }
+    else if (result === 2) { this.missOp = 1; if (s.MissPopups && this.missPopups < 64) this.popup(n.X, null, false); }
   }
   popup(x, text, hit) { // Grid.cs spawnHitIcon/spawnMissIcon at (note.X, -1.4, 0); tween: transparency 0->1 (linear) || position +Up/4 (Quint, Out), 0.25 s
     const p = { x, y: -1.4, t: 0, hit, alpha: 0 };
     if (hit) { // prefabs/hit_popup.tscn: Label3D Roboto-Medium, font_size 32 (default), pixel_size 0.005, modulate alpha 0.47058824
-      p.a0 = 0.47058824; const f = '500 32px Roboto', c = document.createElement('canvas'), { asc, desc } = lineMetrics(f); _m.font = f;
-      c.width = Math.ceil(_m.measureText(text).width) + 24; c.height = asc + desc + 24; drawLine(c.getContext('2d', SW), text, f, '#fff', c.width / 2, c.height / 2, 'center');
+      p.a0 = 0.47058824;
+      let c = this.popupCanvases.get(text);   // same text, same pixels: reuse the label (and its GPU texture) instead of making one per hit
+      if (!c) {
+        const f = '500 32px Roboto', { asc, desc } = lineMetrics(f); c = document.createElement('canvas'); _m.font = f;
+        c.width = Math.ceil(_m.measureText(text).width) + 24; c.height = asc + desc + 24; drawLine(c.getContext('2d', SW), text, f, '#fff', c.width / 2, c.height / 2, 'center');
+        this.popupCanvases.set(text, c);
+      }
       p.canvas = c; this.hitPopups++;
     } else { p.a0 = 1; this.missPopups++; } // prefabs/miss_icon.tscn: Sprite3D scale 0.025, pixel_size 0.01
     p.alpha = p.a0; this.popups.push(p);
@@ -197,8 +217,8 @@ export class Hud {
     c.ringP = lerp(c.ringP, t.ringP, Math.min(1, dt * 16));
     for (let i = 0; i < 3; i++) c.ringC[i] = lerp(c.ringC[i], t.ringC[i], dt * 2);
     const mv = (v, to, d) => (v > to ? Math.max(to, v - d) : v);
-    if (this.hitOp > 0.62) { this.hitOp = mv(this.hitOp, 0.62, dt * 1.5); this.dirty = true; }
-    if (this.missOp > 0.62) { this.missOp = mv(this.missOp, 0.62, dt * 1.5); this.dirty = true; }
+    if (this.hitOp > 0.62) this.hitOp = mv(this.hitOp, 0.62, dt * 1.5);     // opacity only: applied when the panel is composited
+    if (this.missOp > 0.62) this.missOp = mv(this.missOp, 0.62, dt * 1.5);
   }
   // HudManager._Process: runs every frame
   frame(progress) {
@@ -206,7 +226,7 @@ export class Hud {
     this.drawBar(this.healthEl, 'health', this.cur.health, 'healthW', this.healthDim);
     this.drawBar(this.progEl, 'progress', Math.max(0, 32 + (a.Progress / a.Length) * 1024), 'progW', false);   // ProgressBar.cs
     this.progLbl.setText(`${formatTime(Math.max(0, a.Progress) / 1000)} / ${formatTime(a.Length / 1000)}`);      // Progress.cs
-    if (this.drawRing()) this.dirty = true;
+    this.updateRing();
     if (this.dirty && this.imgs.hits.complete) this.drawPanels();
     // Skip.cs: looping sine tween (in-out) alpha 0 -> .25 -> .75, then .75 <-> .25 every 0.75 s; killed with alpha 0 once CanSkip is false
     const now = performance.now(), dt = this._last == null ? 0 : (now - this._last) / 1000; this._last = now;
@@ -219,11 +239,9 @@ export class Hud {
       this.skipEl.alpha = v;
     }
   }
-  drawRing() { // PanelLeft._PhysicsProcess sets progress/colour; sides = clamp(ComboMultiplierIncrement, 3, 32)
-    const n = Math.min(Math.max(this.attempt.ComboMultiplierIncrement, 3), 32);
-    const key = `${n}|${this.cur.ringP}|${this.cur.ringC}`; if (key === this._ringKey) return false; this._ringKey = key;
-    this.ring.draw(this.cur.ringP, this.cur.ringC, n);
-    return true;
+  updateRing() { // PanelLeft._PhysicsProcess sets progress/colour; sides = clamp(ComboMultiplierIncrement, 3, 32). GameRenderer redraws it when these change
+    this.ring.sides = Math.min(Math.max(this.attempt.ComboMultiplierIncrement, 3), 32);
+    this.ring.progress = this.cur.ringP; this.ring.colour = this.cur.ringC.slice();
   }
   destroy() { this.popups = []; }
 }
